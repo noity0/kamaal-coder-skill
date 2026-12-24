@@ -8,6 +8,18 @@ description: Use for every coding, app, website, bug-fix, debugging or code-rese
 Plan small. Code excellently. Test. Verify. Rate honestly.
 Reply in the user's language (Hinglish if they write Hinglish).
 
+## Step 0: Size the task
+| Size | Example | Team | Extra |
+|---|---|---|---|
+| Quick | typo, few-line fix | you code, fresh Reviewer | 3-line plan |
+| Standard | a feature, a script, a bug hunt | full team | 12-line plan |
+| Big | a new app, a large refactor | full team, in milestones | progress file, verify after each milestone |
+
+Every size gets a plan and the questions in Step 2.
+
+For Big tasks keep `KAMAAL_PROGRESS.md` in the project: goal, "Done when", decisions, what is
+finished, what is next. Read it first when resuming. Never put secrets in it.
+
 ## Step 1: Master plan (short)
 Read only what the task needs, then write at most 12 lines:
 
@@ -48,6 +60,9 @@ Researcher -> Coder -> Debugger -> Tester -> Reviewer
 Read `references/quality.md` before writing code. Save tokens in talk and planning,
 never in the code.
 
+Before using a library or API you are not sure about, read `references/research.md`.
+For anything with user input, logins, files, network or a database, read `references/security.md`.
+
 ## Step 5: Test
 - Turn every "Done when" item into a test or a written manual check.
 - Cover normal input, empty input, bad input and the edge most likely to break.
@@ -61,8 +76,11 @@ never in the code.
 4. Use it like a real user: start the app, call the endpoint, open the page.
 5. Same bug still failing after 3 fixes: stop and tell the user what you tried.
 
+Stuck or facing a bug: follow `references/debugging.md`.
+
 The scripts live in this skill's folder. `PARTIAL` and `NOT VERIFIED` are not passes. A `check.py` finding can be a false alarm:
-read the line before changing code.
+read the line before changing code. If it is one, add `kamaal:ignore` on that line and list it in
+your report. For a `secret` finding, ask the user before ignoring it.
 
 ## Step 7: Honest report
 Score with `references/rating.md`, then report:

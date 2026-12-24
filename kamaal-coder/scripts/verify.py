@@ -5,6 +5,7 @@ Runs the project's own code, so use it only on code you trust.
 Exit: 0 = tests passed and nothing was skipped, 1 = something failed,
 2 = NOT VERIFIED or PARTIAL.
 """
+import ast
 import importlib.util
 import json
 import os
@@ -15,6 +16,10 @@ import sys
 
 SKIP = {".git", "node_modules", "venv", ".venv", "dist", "build", "target", "__pycache__"}
 TIMEOUT = 600
+UNCHECKED = (".java", ".kt", ".cs", ".c", ".cc", ".cpp", ".php", ".rb", ".swift", ".dart")
+JS_TEST = re.compile(r"\.(test|spec)\.[cm]?[jt]sx?$")
+SKIPPED = re.compile(r"^(?:#|\u2139) (?:skipped|todo) [1-9]|^\s*--- SKIP|\b[1-9]\d* (?:skipped|ignored|pending|todo)\b",
+                     re.M)
 
 
 def walk(root):
@@ -50,7 +55,19 @@ def check_python_syntax(files):
 
 def is_test_file(path):
     name = os.path.basename(path)
-    return name.endswith(".py") and (name.startswith("test_") or name.endswith("_test.py"))
+    return name.endswith(".py") and (name.startswith("test_") or name.endswith("_test.py")
+                                     or name == "tests.py")
+
+
+def has_bare_tests(path):
+    """Module-level test functions, which unittest silently ignores."""
+    try:
+        with open(path, "rb") as handle:
+            tree = ast.parse(handle.read())
+    except (SyntaxError, ValueError):
+        return False
+    return any(isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef))
+               and node.name.startswith("test") for node in tree.body)
 
 
 def top_level(folder, root):
@@ -86,6 +103,8 @@ def python_tests(root, files):
         ran = int(counts[-1]) if counts else 0
         skipped = sum(int(n) for n in re.findall(r"skipped=(\d+)", out))
         label = os.path.relpath(path, root)
+        if has_bare_tests(path):
+            yield f"{label} functions", "SKIP", "bare test functions need pytest"
         if ran == 0 and code in (0, 5):
             yield label, "SKIP", "no unittest tests in this file (pytest-style needs pytest)"
         elif code != 0:
@@ -111,9 +130,20 @@ def tool_step(label, command, root, is_test=True):
         return label, "FAIL", out
     if not is_test:
         return label, "OK", ""
+    if SKIPPED.search(out):
+        return label, "SKIP", "some tests were skipped or ignored"
     if PASSED.search(out):
         return label, "PASS", ""
     return label, "SKIP", "exit 0, but no passed tests were reported"
+
+
+def has_test_script(path):
+    try:
+        with open(path, encoding="utf-8") as handle:
+            command = dict(json.load(handle).get("scripts") or {}).get("test", "")
+    except (ValueError, TypeError, AttributeError):
+        return False
+    return bool(command) and "no test specified" not in command
 
 
 def node_steps(folder, label):
@@ -160,6 +190,16 @@ def verify(root):
     built = any("npm run build" in label and status == "OK" for label, status, _ in results)
     if not built and any(f.endswith((".ts", ".tsx", ".jsx")) for f in files):
         results.append(("typescript/jsx", "SKIP", "not checked: no npm build script ran"))
+    tested = [os.path.dirname(f) for f in files if os.path.basename(f) == "package.json"
+              and has_test_script(f)]
+    loose = [f for f in files if JS_TEST.search(f)
+             and not any(f.startswith(folder + os.sep) for folder in tested)]
+    if loose:
+        results.append(("javascript tests", "SKIP",
+                        f"{len(loose)} test file(s) not run: no npm test script covers them"))
+    others = sorted({os.path.splitext(f)[1] for f in files if f.endswith(UNCHECKED)})
+    if others:
+        results.append(("other languages", "SKIP", f"not checked: {', '.join(others)}"))
     return results
 
 

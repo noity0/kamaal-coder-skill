@@ -2,6 +2,7 @@
 """Flag leftover placeholders and likely hard-coded secrets. Usage: check.py <folder>
 
 Exit: 0 = clean, 1 = findings, 2 = bad usage. A simple pattern scan, not a security audit.
+A line containing `kamaal:ignore` is listed as ignored. Real key formats are always reported.
 """
 import os
 import re
@@ -13,10 +14,13 @@ EXT = {".py", ".js", ".jsx", ".ts", ".tsx", ".java", ".kt", ".c", ".cpp", ".h", 
        ".svelte", ".sql", ".xml", ".json", ".yml", ".yaml", ".toml", ".ini", ".cfg",
        ".properties", ".env"}
 CONFIG_EXT = {".yml", ".yaml", ".sh", ".ini", ".cfg", ".properties", ".env"}
-PLACEHOLDER = re.compile(r"(#|//|/\*|<!--)\s*(TODO|FIXME)\b|rest of (the )?code")
-NAME = r"""(?i:[\w-]*(api[_-]?key|secret([_-]?key)?|token|passw(or)?d))(?![\w-])"""
+PLACEHOLDER = re.compile(r"((#|//|/\*|<!--)|^\s*\*)\s*(TODO|FIXME)\b|rest of (the )?code|"
+                         r"raise NotImplementedError")
+KEY_ONLY_EXT = {".pem", ".key", ".md", ".txt", ""}
+NAME = (r"""(?i:[\w-]*(api[_-]?key|secret([_-]?access)?([_-]?key)?|access[_-]?key|token|"""
+        r"""passw(or)?d|[_-]pass|[_-]pwd))(?![\w-])""")
 ASSIGNED = re.compile(
-    NAME + r"""["']?\s*(?::\s*\w+\s*)?(?::=|=|:)\s*(["'])(?P<value>(?:(?!\4).){8,})\4""")
+    NAME + r"""["']?\s*(?::\s*\w+\s*)?(?::=|=|:)\s*(?P<quote>["'])(?P<value>(?:(?!(?P=quote)).){8,})(?P=quote)""")
 BARE = re.compile(r"^\s*(?:-\s*)?(?:(?:export|ENV|ARG)\s+)?" + NAME +
                   r"""\s*[:=]\s*(?P<value>[^\s"'#]{8,})""")
 KNOWN_KEY = re.compile(
@@ -24,13 +28,16 @@ KNOWN_KEY = re.compile(
     r"sk_live_[A-Za-z0-9]{16,}|xox[abprs]-[A-Za-z0-9-]{10,}|AIza[0-9A-Za-z_-]{35}|AKIA[0-9A-Z]{16})"
     r"|-----BEGIN [A-Z ]*PRIVATE KEY-----")
 URL_PASSWORD = re.compile(r"\b[a-z][a-z0-9+.-]*://[^\s/:@\"']+:(?P<value>[^\s/@\"']{3,})@")
-FAKE = re.compile(r"(?i)^(\$|<|\{|%|process\.env|os\.)|your[_-]|example|change[_-]?me|placeholder|"
-                  r"^[x*.]+$")
+FAKE = re.compile(r"(?i)^(\$\{|\$\(|\$[A-Z_]+$|<|\{|%|process\.env|os\.|your[_-]|example|"
+                  r"change[_-]?me|placeholder|[x*.]+$)")
+IGNORE = "kamaal:ignore"
 
 
-def line_kind(line, is_config):
+def line_kind(line, is_config, keys_only):
     if KNOWN_KEY.search(line):
-        return "secret"
+        return "key"
+    if keys_only:
+        return None
     rules = [ASSIGNED, URL_PASSWORD] + ([BARE] if is_config else [])
     for rule in rules:
         match = rule.search(line)
@@ -42,34 +49,40 @@ def line_kind(line, is_config):
 
 
 def scan(root):
+    """Return (findings, ignored). Real key formats cannot be ignored."""
     me = os.path.realpath(__file__)
-    findings = []
+    findings, ignored = [], []
     for folder, dirs, files in os.walk(root):
         dirs[:] = [d for d in dirs if d not in SKIP]
         for name in files:
             path = os.path.join(folder, name)
             ext = os.path.splitext(name)[1].lower()
             is_config = ext in CONFIG_EXT or name.startswith((".env", "Dockerfile"))
-            if ext not in EXT and not is_config:
+            keys_only = ext in KEY_ONLY_EXT and not is_config
+            if ext not in EXT and not is_config and not keys_only:
                 continue
             if os.path.realpath(path) == me or not os.path.isfile(path):
                 continue
             with open(path, encoding="utf-8", errors="ignore") as handle:
                 for number, line in enumerate(handle, 1):
-                    kind = line_kind(line, is_config)
-                    if kind:
-                        findings.append((path, number, kind))
-    return findings
+                    kind = line_kind(line, is_config, keys_only)
+                    if kind and kind != "key" and IGNORE in line:
+                        ignored.append((path, number, kind))
+                    elif kind:
+                        findings.append((path, number, "secret" if kind == "key" else kind))
+    return findings, ignored
 
 
 def main():
     if len(sys.argv) != 2 or not os.path.isdir(sys.argv[1]):
         print("Usage: check.py <folder>")
         return 2
-    findings = scan(sys.argv[1])
+    findings, ignored = scan(sys.argv[1])
     for path, number, kind in findings:
         print(f"{path}:{number}: {kind}")  # line text is not printed, to avoid leaking secrets
-    print(f"{len(findings)} finding(s)")
+    for path, number, kind in ignored:
+        print(f"{path}:{number}: ignored {kind}")
+    print(f"{len(findings)} finding(s), {len(ignored)} ignored")
     return 1 if findings else 0
 
 
