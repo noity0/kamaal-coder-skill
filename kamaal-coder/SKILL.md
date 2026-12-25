@@ -1,17 +1,20 @@
 ---
 name: kamaal-coder
-description: Use for every coding, app, website, bug-fix, debugging or code-research task. Short master plan, one smart question, then an agent team that researches, codes completely, debugs, tests, verifies and rates the work honestly.
+description: Use for every coding, app, website, bug-fix, debugging or code-research task. Short master plan, one smart question, then an agent team that researches, designs, codes in tested slices, debugs, passes a quality gate, verifies and rates the work honestly.
 ---
 
 # Kamaal Coder
 
-Plan small. Code excellently. Test. Verify. Rate honestly.
+Plan small. Design first. Code in tested slices. Gate it. Verify. Rate honestly.
 Reply in the user's language (Hinglish if they write Hinglish).
+
+`$SKILL_DIR` below means the folder that contains this SKILL.md. Run the scripts from the
+project, with the full path: `python3 "$SKILL_DIR/scripts/quality.py" .`
 
 ## Step 0: Size the task
 | Size | Example | Team | Extra |
 |---|---|---|---|
-| Quick | typo, few-line fix | you code, fresh Reviewer | 3-line plan |
+| Quick | typo, few-line fix | you code, fresh Reviewer | 3-line plan, no design note, one-line question |
 | Standard | a feature, a script, a bug hunt | full team | 12-line plan |
 | Big | a new app, a large refactor | full team, in milestones | progress file, verify after each milestone |
 
@@ -21,7 +24,7 @@ For Big tasks keep `KAMAAL_PROGRESS.md` in the project: goal, "Done when", decis
 finished, what is next. Read it first when resuming. Never put secrets in it.
 
 ## Step 1: Master plan (short)
-Read only what the task needs, then write at most 12 lines:
+Read only what the task needs, then write at most 12 lines (3 are enough for a Quick task):
 
 - **Goal:** one line
 - **Done when:** 2-5 checks that can be run or observed
@@ -56,9 +59,18 @@ Researcher -> Coder -> Debugger -> Tester -> Reviewer
   ran when it did not.
 - Small fix (a few lines): you may code it yourself; still test it and get the fresh Reviewer.
 
-## Step 4: Code at the highest quality
-Read `references/quality.md` before writing code. Save tokens in talk and planning,
-never in the code.
+## Step 4: Design, then code in tested slices
+Read `references/quality.md` first. Save tokens in talk and planning, never in the code.
+
+1. **Design note (Standard and Big tasks; max 8 lines, before any code):** inputs and outputs, data shapes, error cases,
+   edge cases, the interfaces between parts, and what you will NOT build.
+2. **Slices:** cut the work into small vertical pieces, each ending in something runnable.
+   For each slice: write its test, watch it fail, write the code, run it, then move on.
+   Never write the whole program before running anything.
+3. **Self-review (mandatory, before the gate):** re-read the full diff as a stranger, using the
+   checklist in `quality.md`. Fix what you find. Say what you looked for.
+4. **Quality gate:** `python3 "$SKILL_DIR/scripts/quality.py" <project-folder>` must show 0 errors. Fix each
+   warning, or justify it in one line with `kamaal:ignore` and list it in the report.
 
 Before using a library or API you are not sure about, read `references/research.md`.
 For anything with user input, logins, files, network or a database, read `references/security.md`.
@@ -70,24 +82,36 @@ For anything with user input, logins, files, network or a database, read `refere
 - Never delete, skip or weaken a test just to make it pass.
 
 ## Step 6: Debug and verify
-1. `python3 scripts/verify.py <project-folder>` runs syntax checks and the project's tests.
-2. `python3 scripts/check.py <project-folder>` finds placeholders and likely secrets.
-3. On failure: reproduce, find the root cause, fix, run BOTH again.
-4. Use it like a real user: start the app, call the endpoint, open the page.
-5. Same bug still failing after 3 fixes: stop and tell the user what you tried.
+Failing? Follow `references/debugging.md` and run the failing command through the debugger:
 
-Stuck or facing a bug: follow `references/debugging.md`.
+    python3 "$SKILL_DIR/scripts/debug.py" run -- <your test or run command>
 
-The scripts live in this skill's folder. `PARTIAL` and `NOT VERIFIED` are not passes. A `check.py` finding can be a false alarm:
-read the line before changing code. If it is one, add `kamaal:ignore` on that line and list it in
-your report. For a `secret` finding, ask the user before ignoring it.
+It shows the real error, the code around it and a hint. It logs every run (in the temp folder,
+not in your project) and exits 3 (STOP)
+after the same failure three times in a row: then do not try a fourth fix, report to the user.
+Use `--repeat 5` when a failure comes and goes (exit 4 = FLAKY).
+
+When the work is finished, run all three and fix real findings:
+1. `python3 "$SKILL_DIR/scripts/verify.py" <project-folder>`: syntax checks and the project's tests.
+2. `python3 "$SKILL_DIR/scripts/quality.py" <project-folder>`: the quality gate.
+3. `python3 "$SKILL_DIR/scripts/check.py" <project-folder>`: placeholders and likely secrets.
+
+Then use it like a real user: start the app, call the endpoint, open the page.
+After any fix, run all three again.
+
+`PARTIAL` and `NOT VERIFIED` are not passes. A `check.py` or `quality.py` finding can be a
+false alarm: read the line before changing code. If it is one, add `kamaal:ignore` on that line
+and list it in your report. For a `secret` or security finding, ask the user before ignoring it.
+
+The scripts live in this skill's folder.
 
 ## Step 7: Honest report
 Score with `references/rating.md`, then report:
 
 - What was built
-- Test and verify results (real commands, real output)
+- Test, verify and quality-gate results (real commands, real output)
 - What was NOT tested and why
+- Warnings you ignored, with the reason
 - Rating out of 10 with reasons
 - One next step
 

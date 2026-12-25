@@ -34,6 +34,7 @@ IGNORE = "kamaal:ignore"
 
 
 def line_kind(line, is_config, keys_only):
+    """Classify one line as key, secret, placeholder or None."""
     if KNOWN_KEY.search(line):
         return "key"
     if keys_only:
@@ -48,6 +49,27 @@ def line_kind(line, is_config, keys_only):
     return None
 
 
+def classify(name):
+    """(is_config, keys_only, wanted) for a file name."""
+    ext = os.path.splitext(name)[1].lower()
+    is_config = ext in CONFIG_EXT or name.startswith((".env", "Dockerfile"))
+    keys_only = ext in KEY_ONLY_EXT and not is_config
+    return is_config, keys_only, ext in EXT or is_config or keys_only
+
+
+def scan_file(path, is_config, keys_only):
+    """(findings, ignored) for one file."""
+    findings, ignored = [], []
+    with open(path, encoding="utf-8", errors="ignore") as handle:
+        for number, line in enumerate(handle, 1):
+            kind = line_kind(line, is_config, keys_only)
+            if kind and kind != "key" and IGNORE in line:
+                ignored.append((path, number, kind))
+            elif kind:
+                findings.append((path, number, "secret" if kind == "key" else kind))
+    return findings, ignored
+
+
 def scan(root):
     """Return (findings, ignored). Real key formats cannot be ignored."""
     me = os.path.realpath(__file__)
@@ -56,20 +78,12 @@ def scan(root):
         dirs[:] = [d for d in dirs if d not in SKIP]
         for name in files:
             path = os.path.join(folder, name)
-            ext = os.path.splitext(name)[1].lower()
-            is_config = ext in CONFIG_EXT or name.startswith((".env", "Dockerfile"))
-            keys_only = ext in KEY_ONLY_EXT and not is_config
-            if ext not in EXT and not is_config and not keys_only:
+            is_config, keys_only, wanted = classify(name)
+            if not wanted or os.path.realpath(path) == me or not os.path.isfile(path):
                 continue
-            if os.path.realpath(path) == me or not os.path.isfile(path):
-                continue
-            with open(path, encoding="utf-8", errors="ignore") as handle:
-                for number, line in enumerate(handle, 1):
-                    kind = line_kind(line, is_config, keys_only)
-                    if kind and kind != "key" and IGNORE in line:
-                        ignored.append((path, number, kind))
-                    elif kind:
-                        findings.append((path, number, "secret" if kind == "key" else kind))
+            found, skipped = scan_file(path, is_config, keys_only)
+            findings += found
+            ignored += skipped
     return findings, ignored
 
 
